@@ -3,6 +3,7 @@ import time
 
 
 def upload_batch(file_path, blob_name):
+    from azure.core.exceptions import ResourceExistsError
     from azure.identity import DefaultAzureCredential
     from azure.storage.blob import BlobServiceClient
 
@@ -18,7 +19,13 @@ def upload_batch(file_path, blob_name):
     )
 
     with open(file_path, "rb") as data:
-        blob_client.upload_blob(data, overwrite=False)
+        try:
+            blob_client.upload_blob(data, overwrite=False)
+        except ResourceExistsError:
+            # A previous attempt may have succeeded before the process stopped.
+            data.seek(0)
+            if blob_client.download_blob().readall() != data.read():
+                raise
 
 
 def upload_with_retry(file_path, blob_name, max_retries=3):

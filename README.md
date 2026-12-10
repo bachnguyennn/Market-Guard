@@ -1,16 +1,29 @@
 # MarketGuard
 
-Repository: https://github.com/bachnguyennn/Market-Guard
+MarketGuard follows BTC-USD and ETH-USD trades on Coinbase. It groups trades by
+minute and flags unusually high dollar volume or sharp price moves relative to
+the previous hour. The [dashboard](https://market-guard-coinbase.streamlit.app/)
+shows the latest published snapshot. Check its timestamp to see how recent it is.
 
-Website demo: [Open the MarketGuard dashboard](https://market-guard-coinbase.streamlit.app/)
+![MarketGuard dashboard showing the market overview](docs/screenshots/market-overview.png)
 
-## Project walkthrough video
+## Try the local demo
 
-The narrated walkthrough covers both ingestion paths, replay safety, Gold and
-anomaly calculations, the dashboard, verified results, and operational limits.
-Its editable Remotion project, transcript, subtitles, and reproduction commands
-are in [`docs/video/README.md`](docs/video/README.md). The local MP4 export is
-`docs/video/out/marketguard-explained.mp4` and is intentionally ignored by Git.
+With Python 3.11+, Java 17+, and Docker running, use these commands from the
+repository root. The demo uses local ports 9092 and 8502.
+
+```sh
+python -m venv .venv
+.venv/bin/python -m pip install -e .
+./scripts/demo.sh
+```
+
+The demo sends 100 sample trades through Kafka, replays them, restarts the
+Spark worker, and replays them again. It checks that the Delta table still
+contains exactly 100 trades before starting the dashboard at
+[localhost:8502](http://localhost:8502). The sample includes a BTC volume spike
+and an ETH price jump. See the [demo walkthrough](#run-the-finished-local-demo)
+for the expected results and shutdown commands.
 
 ## Publish analytics snapshots to Azure
 

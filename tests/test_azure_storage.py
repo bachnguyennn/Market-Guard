@@ -141,3 +141,27 @@ def test_atomic_batch_creation(tmp_path):
 
     second_batch_path = create_batch_file(trades, str(tmp_path))
     assert second_batch_path.name != batch_path.name
+
+
+@pytest.mark.parametrize("remote", [b"same", b"different"])
+def test_existing_blob_must_match_pending_batch(monkeypatch, tmp_path, remote):
+    from unittest.mock import MagicMock
+
+    from azure.core.exceptions import ResourceExistsError
+
+    path = tmp_path / "batch.jsonl"
+    path.write_bytes(b"same")
+    client = MagicMock()
+    blob = client.return_value.get_blob_client.return_value
+    blob.upload_blob.side_effect = ResourceExistsError("already uploaded")
+    blob.download_blob.return_value.readall.return_value = remote
+    monkeypatch.setenv("AZURE_STORAGE_ACCOUNT_URL", "https://example.invalid")
+    monkeypatch.setenv("AZURE_STORAGE_CONTAINER", "bronze")
+    monkeypatch.setattr("azure.identity.DefaultAzureCredential", MagicMock())
+    monkeypatch.setattr("azure.storage.blob.BlobServiceClient", client)
+
+    if remote == b"same":
+        azure_storage.upload_batch(path, "batch.jsonl")
+    else:
+        with pytest.raises(ResourceExistsError):
+            azure_storage.upload_batch(path, "batch.jsonl")

@@ -3,8 +3,10 @@ import json
 import sys
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
+from websockets.exceptions import ConnectionClosedError
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -27,12 +29,6 @@ class FakeWebSocket:
         self.messages = messages
         self.sent = []
 
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *_):
-        return False
-
     async def send(self, message):
         self.sent.append(json.loads(message))
 
@@ -41,6 +37,8 @@ class FakeWebSocket:
 
     async def _iterate(self):
         for message in self.messages:
+            if isinstance(message, Exception):
+                raise message
             yield json.dumps(message)
 
 
@@ -50,26 +48,25 @@ def empty_buffers(monkeypatch):
     monkeypatch.setattr(collector, "quote_buffer", [])
 
 
-def run_collector(monkeypatch, messages):
+def run_collector(messages):
     websocket = FakeWebSocket(messages)
-    monkeypatch.setattr(collector.websockets, "connect", lambda _: websocket)
 
     async def run():
         async with asyncio.TaskGroup() as task_group:
-            task_group.create_task(collector.collect_trades(task_group))
+            task_group.create_task(collector.collect_trades(websocket, task_group))
 
     asyncio.run(run())
     return websocket
 
 
 def test_collector_subscribes_to_trades_and_quotes(monkeypatch, empty_buffers):
-    websocket = run_collector(monkeypatch, [])
+    websocket = run_collector([])
 
     assert websocket.sent[0]["channels"] == ["matches", "heartbeat", "ticker"]
 
 
 def test_collector_separates_quotes_from_trades(monkeypatch, empty_buffers):
-    run_collector(monkeypatch, [MATCH, TICKER, HEARTBEAT])
+    run_collector([MATCH, TICKER, HEARTBEAT])
 
     assert collector.buffer == [MATCH]
     assert len(collector.quote_buffer) == 1
@@ -88,7 +85,7 @@ def test_full_quote_buffer_is_handed_off(monkeypatch, empty_buffers):
     monkeypatch.setattr(collector, "QUOTE_BATCH_SIZE", 2)
     monkeypatch.setattr(collector, "process_quote_batch", fake_process)
 
-    run_collector(monkeypatch, [TICKER, TICKER, TICKER])
+    run_collector([TICKER, TICKER, TICKER])
 
     assert [len(batch) for batch in batches] == [2]
     assert len(collector.quote_buffer) == 1
@@ -104,8 +101,41 @@ def test_quote_upload_failure_does_not_stop_trade_collection(
     monkeypatch.setattr(pipeline, "upload_with_retry", failing_upload)
     monkeypatch.setattr(collector, "QUOTE_BATCH_SIZE", 1)
 
-    run_collector(monkeypatch, [TICKER, MATCH, TICKER, MATCH])
+    run_collector([TICKER, MATCH, TICKER, MATCH])
 
     assert collector.buffer == [MATCH, MATCH]
     pending = list((tmp_path / "data" / "pending_quotes").glob("*.jsonl"))
     assert len(pending) == 2
+
+
+@pytest.mark.parametrize("disconnect", [[], [ConnectionClosedError(None, None)]])
+def test_restart_recovers_then_resubscribes(monkeypatch, tmp_path, empty_buffers, disconnect):
+    monkeypatch.chdir(tmp_path)
+    pending = pipeline.create_batch_file([{"trade_id": 0}], pipeline.PENDING_TRADES_DIRECTORY)
+    uploads = []
+
+    def upload(path, name):
+        uploads.append((name, json.loads(path.read_text())))
+
+    sockets = [
+        FakeWebSocket([MATCH, TICKER, *disconnect]),
+        FakeWebSocket([{**MATCH, "trade_id": 2}]),
+    ]
+
+    async def connections(url):
+        assert not pending.exists()
+        assert uploads[0][1] == {"trade_id": 0}
+        for socket in sockets:
+            yield socket
+
+    monkeypatch.setattr(pipeline, "upload_with_retry", upload)
+    monkeypatch.setattr(collector.websockets, "connect", connections)
+    monkeypatch.setattr(collector, "RECONNECT_DELAY", 0)
+    monkeypatch.setattr(collector, "flush_buffer", AsyncMock())
+    monkeypatch.setattr(collector, "flush_quote_buffer", AsyncMock())
+    asyncio.run(collector.main())
+
+    assert all(socket.sent[0]["type"] == "subscribe" for socket in sockets)
+    trade_ids = [record["trade_id"] for name, record in uploads if name.startswith("coinbase/")]
+    assert sorted(trade_ids) == [0, 1, 2]
+    assert len([name for name, _ in uploads if name.startswith("coinbase-quotes/")]) == 1

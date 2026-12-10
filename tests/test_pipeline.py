@@ -121,3 +121,27 @@ def test_recovery_keeps_trades_and_quotes_in_their_own_prefixes(monkeypatch, tmp
     assert uploads[0].startswith("coinbase/")
     assert uploads[1].startswith("coinbase-quotes/")
     assert not list((tmp_path / "data").rglob("*.jsonl"))
+
+
+def test_recovery_uses_original_partition_and_retains_failed_quotes(monkeypatch, tmp_path):
+    import os
+    from datetime import UTC, datetime
+
+    monkeypatch.chdir(tmp_path)
+    saved_at = datetime(2026, 11, 4, 22, 59, tzinfo=UTC).timestamp()
+    trade = pipeline.create_batch_file([{"trade_id": 1}], pipeline.PENDING_TRADES_DIRECTORY)
+    quote = pipeline.create_batch_file([{"best_bid": "100"}], pipeline.PENDING_QUOTES_DIRECTORY)
+    os.utime(trade, (saved_at, saved_at))
+    uploaded = []
+
+    def upload(path, name):
+        if path == quote:
+            raise OSError("quote upload failed")
+        uploaded.append(name)
+
+    monkeypatch.setattr(pipeline, "upload_with_retry", upload)
+    asyncio.run(pipeline.recover_pending_batches())
+
+    assert uploaded == [f"coinbase/2026/11/04/22/{trade.name}"]
+    assert not trade.exists()
+    assert quote.exists()

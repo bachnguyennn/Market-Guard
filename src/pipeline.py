@@ -11,14 +11,19 @@ PENDING_QUOTES_DIRECTORY = "data/pending_quotes"
 
 
 def bronze_blob_name(batch_path: Path, prefix: str = BRONZE_PREFIX) -> str:
-    """Name a batch by its upload hour so refreshes can list a bounded window."""
-    return f"{bronze_hour_prefix(datetime.now(UTC), prefix)}{batch_path.name}"
+    """Use the completed file’s UTC hour so retries keep the same blob name."""
+    saved_at = datetime.fromtimestamp(batch_path.stat().st_mtime, UTC)
+    return f"{bronze_hour_prefix(saved_at, prefix)}{batch_path.name}"
 
 
 async def persist_batch(records: list[dict], directory: str, prefix: str) -> None:
     """Save records locally, upload them, and remove the local file."""
     batch_path = create_batch_file(records, directory)
 
+    await upload_pending_file(batch_path, prefix)
+
+
+async def upload_pending_file(batch_path: Path, prefix: str) -> None:
     await asyncio.to_thread(
         upload_with_retry,
         batch_path,
@@ -60,10 +65,9 @@ async def recover_pending_batches() -> None:
         (PENDING_QUOTES_DIRECTORY, QUOTES_PREFIX),
     ):
         for batch_path in sorted(Path(directory).glob("*.jsonl")):
-            await asyncio.to_thread(
-                upload_with_retry,
-                batch_path,
-                bronze_blob_name(batch_path, prefix),
-            )
-
-            batch_path.unlink()
+            try:
+                await upload_pending_file(batch_path, prefix)
+            except Exception as error:
+                if prefix != QUOTES_PREFIX:
+                    raise
+                print(f"Pending quote upload failed for {batch_path.name}: {error}")
