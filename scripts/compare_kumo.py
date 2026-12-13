@@ -59,6 +59,12 @@ def build_minutes(trade_file, quote_file):
     by_minute = quotes.groupby("minute_start")
     frame["spread_bps"] = by_minute.spread_bps.median()
     frame["quote_count"] = by_minute.size().reindex(index, fill_value=0)
+    return inject_events(frame.drop(columns="amount"))
+
+
+def inject_events(frame):
+    frame = frame.copy()
+    index = frame.index
     frame["event"] = "Unlabelled"
     for offset, label in EVENTS.items():
         minute = index[WARMUP + offset]
@@ -69,7 +75,7 @@ def build_minutes(trade_file, quote_file):
             frame.loc[minute, "price_return"] = -0.05
         else:
             frame.loc[minute, "spread_bps"] += 5
-    return frame.drop(columns="amount")
+    return frame
 
 
 def robust_z(value, history):
@@ -111,9 +117,15 @@ def compare(frame, score_window):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for arg in ["trades", "quotes", "weights", "config", "output"]:
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--trades", type=Path)
+    inputs.add_argument("--minutes", type=Path, help="Spark replay minute features in Parquet")
+    parser.add_argument("--quotes", type=Path)
+    for arg in ["weights", "config", "output"]:
         parser.add_argument("--" + arg, type=Path, required=True)
     args = parser.parse_args()
+    if bool(args.trades) != bool(args.quotes):
+        parser.error("--trades and --quotes must be supplied together")
     # The upstream SDK deserializes the checkpoint with torch.load.
     with args.weights.open("rb") as weights:
         checksum = hashlib.file_digest(weights, "sha256").hexdigest()
@@ -125,7 +137,15 @@ def main():
     import torch
     from sdk import inference_ad
 
-    frame = build_minutes(args.trades, args.quotes)
+    if args.minutes:
+        frame = pd.read_parquet(args.minutes).set_index("minute_start").sort_index()
+        frame.index = pd.to_datetime(frame.index, utc=True)
+        expected = pd.date_range(START, periods=WARMUP + TEST_MINUTES, freq="min")
+        if not frame.index.equals(expected):
+            parser.error("Spark input must cover the full consecutive BTC replay interval")
+        frame = inject_events(frame)
+    else:
+        frame = build_minutes(args.trades, args.quotes)
     inference_ad.DEVICE = "cpu"
     torch.set_num_threads(4)
 
