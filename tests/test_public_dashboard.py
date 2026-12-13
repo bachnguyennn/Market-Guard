@@ -40,6 +40,7 @@ def test_public_entrypoints_work_outside_project_and_ignore_local_path_settings(
     assert not page.exception
     assert not page.error
     assert not page.sidebar.text_input
+    page.radio[0].set_value("Market dashboard").run()
     assert "Synthetic demo snapshot" in page.info[0].value
     assert "not a live market feed" in page.info[0].value
     assert page.tabs[0].metric[0].value == "100"
@@ -58,6 +59,7 @@ def test_public_missing_data_error_does_not_expose_server_paths(tmp_path, monkey
     monkeypatch.setattr(app, "DEMO_DATA_PATH", private_path)
     page = AppTest.from_file(str(PROJECT_ROOT / "streamlit_app.py")).run()
     assert not page.exception
+    page.radio[0].set_value("Market dashboard").run()
     assert page.error[0].value == "The bundled demo market data is unavailable."
     assert str(private_path) not in page.error[0].value
 
@@ -67,6 +69,7 @@ def test_public_alert_error_does_not_expose_server_paths(tmp_path, monkeypatch):
     gold.to_parquet(tmp_path / "gold.parquet", index=False)
     monkeypatch.setattr(app, "DEMO_DATA_PATH", tmp_path)
     page = AppTest.from_file(str(PROJECT_ROOT / "streamlit_app.py")).run()
+    page.radio[0].set_value("Market dashboard").run()
     assert not page.exception
     assert page.tabs[0].metric[0].value == "100"
     assert page.tabs[1].error[0].value == "The bundled demo alerts are unavailable."
@@ -76,3 +79,16 @@ def test_cloud_requirements_only_include_dashboard_libraries():
     requirements = (PROJECT_ROOT / "deploy/requirements.txt").read_text().splitlines()
     assert {line.split("==")[0] for line in requirements} == {"streamlit", "pandas", "pyarrow", "azure-storage-blob"}
     assert (PROJECT_ROOT / "requirements-dashboard.txt").read_text().strip() == "-r deploy/requirements.txt"
+
+
+def test_bundled_btc_comparison_renders_and_switches_minutes():
+    page = AppTest.from_file(str(PROJECT_ROOT / "streamlit_app.py")).run()
+    assert page.radio[0].value == "Kumo replay"
+    ranked = page.dataframe[0].value
+    assert len(ranked) == 4
+    assert ranked["Kumo score"].is_monotonic_decreasing
+    summary = page.dataframe[1].value
+    assert summary["Injected minutes caught"].tolist() == [2, 1]
+    page.selectbox[0].select_index(1).run()
+    assert not page.exception
+    assert page.dataframe[2].value["Trades"].iloc[0] > 0

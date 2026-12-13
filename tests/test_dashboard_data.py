@@ -126,7 +126,7 @@ def test_dashboard_alert_tab_shares_product_filter(tmp_path, monkeypatch, anomal
     page = AppTest.from_file(str(Path(app.__file__).resolve()), default_timeout=20).run()
 
     assert not page.exception
-    assert [tab.label for tab in page.tabs] == ["Market Overview", "Anomaly Alerts"]
+    assert [tab.label for tab in page.tabs] == ["Market Overview", "Anomaly Alerts", "BTC detector comparison"]
     alerts_tab = page.tabs[1]
     assert alerts_tab.metric[0].value == "3"
     assert len(alerts_tab.dataframe[0].value) == 3

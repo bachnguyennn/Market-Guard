@@ -3,6 +3,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
+from marketguard.dashboard.comparison import show_comparison
 from marketguard.dashboard.data_loader import (
     filter_by_product,
     load_anomaly_data,
@@ -53,6 +54,12 @@ def main(public_demo: bool = False) -> None:
     st.set_page_config(page_title="MarketGuard", layout="wide")
     st.title("MarketGuard")
     st.caption("Cryptocurrency Market Surveillance")
+    if public_demo:
+        view = st.radio("View", ["Kumo replay", "Market dashboard"], horizontal=True)
+        if view == "Kumo replay":
+            show_comparison(DEMO_DATA_PATH / "kumo_comparison.parquet")
+            return
+
     gold_df = None
     azure_anomalies = None
     azure_metadata = None
@@ -130,7 +137,10 @@ def main(public_demo: bool = False) -> None:
     products = sorted(gold_df["product_id"].dropna().unique().tolist())
     selected_product = st.selectbox("Product", ["All products", *products])
     filtered_df = filter_by_product(gold_df, selected_product)
-    overview_tab, alerts_tab = st.tabs(["Market Overview", "Anomaly Alerts"])
+    tab_names = ["Market Overview", "Anomaly Alerts"]
+    if not public_demo:
+        tab_names.append("BTC detector comparison")
+    overview_tab, alerts_tab, *comparison_tabs = st.tabs(tab_names)
 
     with overview_tab:
         st.metric("Total trades", f"{int(filtered_df['trade_count'].sum()):,}")
@@ -153,6 +163,10 @@ def main(public_demo: bool = False) -> None:
             ],
             hide_index=True,
         )
+
+    if comparison_tabs:
+        with comparison_tabs[0]:
+            show_comparison(DEMO_DATA_PATH / "kumo_comparison.parquet")
 
     with alerts_tab:
         display_alerts(anomaly_path, selected_product, public_demo=public_demo, anomaly_df=azure_anomalies)

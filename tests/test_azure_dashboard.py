@@ -196,6 +196,7 @@ def test_configured_azure_ui_uses_cloud_frames_freshness_and_refresh(monkeypatch
     page = AppTest.from_file(str(PROJECT_ROOT / "streamlit_app.py"))
     page.secrets["azure"] = settings()
     page.run()
+    page.radio[0].set_value("Market dashboard").run()
     assert not page.exception
     assert page.tabs[0].metric[0].value == "7"
     assert page.tabs[1].metric[0].value == "1"
@@ -215,6 +216,7 @@ def test_configured_azure_failure_does_not_fall_back_to_synthetic_demo(monkeypat
     page = AppTest.from_file(str(PROJECT_ROOT / "streamlit_app.py"))
     page.secrets["azure"] = settings()
     page.run()
+    page.radio[0].set_value("Market dashboard").run()
     assert not page.exception
     assert not page.metric
     assert page.error[0].value == "Azure snapshots unavailable. Rotate read-only SAS."
@@ -225,6 +227,7 @@ def test_partial_azure_secrets_show_configuration_error_instead_of_demo():
     page = AppTest.from_file(str(PROJECT_ROOT / "streamlit_app.py"))
     page.secrets["azure"] = {"container": "dashboard"}
     page.run()
+    page.radio[0].set_value("Market dashboard").run()
     assert not page.exception
     assert not page.metric
     assert "Set account_url and container" in page.error[0].value
@@ -268,6 +271,7 @@ def test_anonymous_azure_ui_renders_snapshot(monkeypatch, snapshot):
     page = AppTest.from_file(str(PROJECT_ROOT / "streamlit_app.py"))
     page.secrets["azure"] = anonymous_settings()
     page.run()
+    page.radio[0].set_value("Market dashboard").run()
     assert not page.exception
     assert page.tabs[0].metric[0].value == "7"
     assert "Azure analytics snapshot" in page.info[0].value

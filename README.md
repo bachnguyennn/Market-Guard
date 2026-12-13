@@ -1,11 +1,16 @@
 # MarketGuard
 
-MarketGuard follows BTC-USD and ETH-USD trades on Coinbase. It groups trades by
-minute and flags unusually high dollar volume or sharp price moves relative to
-the previous hour. The [dashboard](https://market-guard-coinbase.streamlit.app/)
-shows the latest published snapshot. Check its timestamp to see how recent it is.
+MarketGuard uses NVIDIA Kumo Anomaly to score BTC-USD trades and quotes. The
+portfolio demo opens on the four minutes Kumo ranked highest in a historical
+Coinbase replay. Select a minute to inspect its market data and see whether the
+Spark statistical baseline flagged it too. [Open the dashboard](https://market-guard-coinbase.streamlit.app/)
 
-![MarketGuard dashboard showing the market overview](docs/screenshots/market-overview.png)
+The replay includes four injected events. At the same alert budget, Kumo caught
+the price drop. The baseline caught the price drop and the volume spike.
+[Reproduce the comparison](docs/kumo-comparison.md)
+
+Choose **Market dashboard** to explore the separate BTC-USD and ETH-USD analytics
+snapshot. Its timestamp shows when those trades took place.
 
 ## Try the local demo
 

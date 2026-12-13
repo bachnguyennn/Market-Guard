@@ -9,6 +9,7 @@ __pycache__/
 /data/*
 !/data/demo/
 /data/demo/*
+!/data/demo/kumo_comparison.parquet
 !/data/demo/gold.parquet
 !/data/demo/anomalies.parquet
 !/data/demo/README.md

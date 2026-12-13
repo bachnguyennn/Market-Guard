@@ -1,6 +1,8 @@
-# Synthetic public dashboard snapshot
+# Bundled dashboard data
 
-These two compact Parquet files are safe, precomputed outputs, not real market
+## Synthetic market overview and alerts
+
+The files `gold.parquet` and `anomalies.parquet` are safe, precomputed outputs, not real market
 observations or live prices. They contain 100 generated trades summarized into
 15 consecutive UTC minutes for each of BTC-USD and ETH-USD (30 Gold rows).
 
@@ -17,5 +19,10 @@ Regenerate from the project root with the full local pipeline environment:
 
 This command uses the existing deterministic generator and Spark aggregation
 and detector functions. It does not read raw Bronze data, contact Coinbase,
-Kafka, or Azure, or need cloud credentials. Only these safe outputs are
-allowlisted in Git; all other generated data remains ignored.
+Kafka, or Azure, or need cloud credentials.
+
+## BTC detector comparison
+
+`kumo_comparison.parquet` contains minute aggregates and scores from a separate
+historical Coinbase recording with four injected events. The dashboard reads
+this file directly. [Data source and reproduction steps](../../docs/kumo-comparison.md)

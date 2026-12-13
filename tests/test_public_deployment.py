@@ -15,7 +15,7 @@ import sys
 
 class DashboardOnlyImports(importlib.abc.MetaPathFinder):
     def find_spec(self, fullname, path=None, target=None):
-        if fullname.split('.')[0] in {'pyspark', 'delta', 'confluent_kafka', 'azure'}:
+        if fullname.split('.')[0] in {'pyspark', 'delta', 'confluent_kafka', 'azure', 'torch', 'sdk'}:
             raise ImportError(f'Pipeline library is not allowed in the public app: {fullname}')
 
 sys.meta_path.insert(0, DashboardOnlyImports())
@@ -25,6 +25,9 @@ page = AppTest.from_file(sys.argv[1], default_timeout=30).run()
 assert not page.exception, page.exception
 assert not page.error, page.error
 assert not page.sidebar.text_input
+assert page.radio[0].value == 'Kumo replay'
+assert len(page.dataframe[0].value) == 4
+page.radio[0].set_value('Market dashboard').run()
 assert page.tabs[0].metric[0].value == '100'
 assert page.tabs[1].metric[0].value == '2'
 for product in ['BTC-USD', 'ETH-USD']:
