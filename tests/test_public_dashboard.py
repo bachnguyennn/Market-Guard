@@ -92,3 +92,23 @@ def test_bundled_btc_comparison_renders_and_switches_minutes():
     page.selectbox[0].select_index(1).run()
     assert not page.exception
     assert page.dataframe[2].value["Trades"].iloc[0] > 0
+
+
+def test_replay_exposes_restart_evidence_and_trace_for_selected_alert():
+    page = AppTest.from_file(str(PROJECT_ROOT / "streamlit_app.py")).run()
+    assert not page.exception
+    data = pd.read_parquet(PROJECT_ROOT / "data/demo/kumo_comparison.parquet")
+    receipt = data.attrs["verified_replay"]
+    assert receipt["alerts_utc"] == [t.isoformat() for t in data.index[data.kumo_alert]]
+    assert receipt["scores_verified"] == data.kumo_score.count() == 40
+    assert receipt["events"] == {"trade": 16059, "quote": 330480}
+
+    for index in [0, 1]:
+        page.selectbox[0].select_index(index).run()
+        assert not page.exception
+        minute = page.selectbox[0].value
+        record = data.loc[minute]
+        trace = next(e for e in page.expander if e.label == "Trace this alert to its source records")
+        assert any(str(int(record.example_trade_id)) in item.value for item in trace.markdown)
+        assert any(record.trade_received in item.value for item in trace.markdown)
+        assert receipt["weights_sha256"] in trace.code[0].value

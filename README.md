@@ -12,6 +12,29 @@ the price drop. The baseline caught the price drop and the volume spike.
 Choose **Market dashboard** to explore the separate BTC-USD and ETH-USD analytics
 snapshot. Its timestamp shows when those trades took place.
 
+## Trace an alert through a worker restart
+
+Select **01:43 UTC** in the Kumo replay and open **Trace this alert to its source
+records**. That minute starts at trade ID `68267727`. You can inspect a trade
+and quote, their rows in the original recording, their Kafka packet offsets,
+the 100-minute scoring window, and the model checkpoint fingerprint.
+
+The bundled run sent **16,059 trades and 330,480 quote updates** through Kafka.
+After the worker wrote its first batch to Delta, we forced it to stop before
+Spark could commit the checkpoint. A fresh worker recovered in **12.86 seconds**
+on the test machine. The raw events, 141 minute aggregates, 40 Kumo scores,
+and four alert timestamps matched the uninterrupted run. Recovery time includes
+worker startup and excludes the subsequent model scoring.
+
+With the project installed in `.venv`, Docker running, Java 17+, and Python 3.12
+available, run the test from the repository root.
+
+```sh
+./scripts/demo.sh --verify-kumo
+```
+
+The first run downloads the recordings and model. [Replay setup and verification details](docs/kumo-comparison.md)
+
 ## Try the local demo
 
 With Python 3.11+, Java 17+, and Docker running, use these commands from the

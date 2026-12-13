@@ -91,6 +91,52 @@ def show_comparison(path: Path):
         ),
         hide_index=True,
     )
+    replay = data.attrs.get("verified_replay")
+    if replay:
+        with st.expander("Trace this alert to its source records"):
+            start = minute - pd.Timedelta(minutes=replay["window_minutes"] - 1)
+            st.write(
+                f"Scoring window: {start:%H:%M} through {minute:%H:%M} UTC "
+                f"({replay['window_minutes']} one-minute observations)."
+            )
+            st.caption(
+                "Source rows below cover the selected minute before any injected change. "
+                "Rows are numbered from 1 after the CSV header."
+            )
+            base = "https://datasets.tardis.dev/v1/coinbase"
+            st.markdown(
+                f"**Trades:** rows {int(row.trade_source_row):,}–{int(row.last_trade_row):,}. "
+                f"First trade ID: {int(row.example_trade_id)}. "
+                f"[Trade recording]({base}/trades/2019/07/01/BTC-USD.csv.gz)"
+            )
+            st.markdown(
+                f"**Quotes:** rows {int(row.quote_source_row):,}–{int(row.last_quote_row):,}. "
+                f"[Quote recording]({base}/quotes/2019/07/01/BTC-USD.csv.gz)"
+            )
+            st.write(
+                f"First trade at {row.trade_received}: {row.source_amount} BTC at "
+                f"${row.source_price}."
+            )
+            st.write(
+                f"First valid quote at {row.quote_received}: bid ${row.source_bid_price}, "
+                f"ask ${row.source_ask_price}."
+            )
+            st.code(
+                f"Kafka topic  {replay['topic']}\n"
+                f"First trade packet  partition 0, offset {int(row.trade_packet_offset)}\n"
+                f"First quote packet  partition 1, offset {int(row.quote_packet_offset)}\n"
+                f"Kumo checkpoint SHA-256  {replay['weights_sha256']}"
+            )
+        with st.expander("Worker restart verification"):
+            st.write(
+                f"The replay worker stopped after writing batch {replay['interrupted_batch']} to Delta. "
+                f"A fresh worker recovered from the checkpoint in {replay['recovery_seconds']:.1f} seconds."
+            )
+            st.write(
+                f"The uninterrupted and recovered runs matched on {replay['events']['trade']:,} trade "
+                f"records, {replay['events']['quote']:,} quote updates, {replay['minutes_verified']} minute "
+                f"aggregates, and all {len(replay['alerts_utc'])} Kumo alert timestamps."
+            )
     label = st.selectbox("Market signal", list(SIGNALS), index=1)
     column = SIGNALS[label]
     nearby = data.loc[
