@@ -88,3 +88,35 @@ data/kumo-env/bin/python scripts/compare_kumo.py \
   --weights data/kumo-input/final_model.pth --config data/kumo-input/curriculum_medium.yaml \
   --output data/kumo-input/reference_scores.parquet
 ```
+
+## Evaluate thresholds on later recordings
+
+The July replay ranks four alerts after the interval ends. The holdout benchmark
+asks what each detector would have flagged as the minutes arrived. It uses the
+same pretrained Kumo checkpoint and two later BTC-USD recordings, August 1 and
+September 1, 2019. Each recording starts at 00:00 UTC. Minutes 0–100 supply
+history and minutes 101–140 are scored.
+
+Each detector gets its own threshold: the 90th percentile of its 40 scores on
+July 1 **before** injecting any events. A later score must strictly exceed that
+fixed threshold to trigger an alert. Each later recording has the four injected
+changes described above. Both detectors see the same return, notional volume,
+trade count and spread. The statistical baseline takes the largest robust
+z-score of the four, using the preceding 60 minutes. It checks absolute changes
+in return and log trade count, and upward changes in log volume and spread.
+Kumo sees 100 minutes ending at the scored minute.
+
+Other alerts per hour counts alerts on unlabelled minutes divided by all eligible
+scored hours. Those minutes have no ground truth. Median scoring time includes
+one call per minute on CPU, including the Kumo SDK's checkpoint load. It excludes
+file downloads and minute aggregation.
+
+From the repository root, reproduce the report with:
+
+```sh
+bash scripts/prepare_kumo_inputs.sh --holdout
+data/kumo-env/bin/python scripts/evaluate_kumo.py
+```
+
+The report in `data/demo/kumo-holdout.json` records each detector's threshold,
+eligible minutes, event hits, alert timestamps and median scoring time by day.

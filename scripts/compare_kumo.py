@@ -17,15 +17,15 @@ FEATURES = ["price_return", "notional_volume", "trade_count", "spread_bps"]
 EVENTS = {5: "Volume spike", 14: "Wider spread", 23: "Price drop", 32: "Wider spread"}
 
 
-def read_events(path, columns):
+def read_events(path, columns, start):
     chunks = []
-    end = START + pd.Timedelta(minutes=WARMUP + TEST_MINUTES)
+    end = start + pd.Timedelta(minutes=WARMUP + TEST_MINUTES)
     for chunk in pd.read_csv(
         path, chunksize=100_000, usecols=["symbol", "local_timestamp", *columns]
     ):
         received = pd.to_datetime(chunk["local_timestamp"], unit="us", utc=True)
         keep = chunk["symbol"].eq("BTC-USD") & received.between(
-            START, end, inclusive="left"
+            start, end, inclusive="left"
         )
         selected = chunk.loc[keep, columns].copy()
         selected["minute_start"] = received[keep].dt.floor("min")
@@ -35,19 +35,19 @@ def read_events(path, columns):
     return pd.concat(chunks, ignore_index=True)
 
 
-def build_minutes(trade_file, quote_file):
-    trades = read_events(trade_file, ["id", "price", "amount"]).drop_duplicates("id")
+def recorded_minutes(trade_file, quote_file, start=START):
+    trades = read_events(trade_file, ["id", "price", "amount"], start).drop_duplicates("id")
     trades["notional_volume"] = trades["price"] * trades["amount"]
     by_minute = trades.groupby("minute_start")
     index = pd.date_range(
-        START, periods=WARMUP + TEST_MINUTES, freq="min", name="minute_start"
+        start, periods=WARMUP + TEST_MINUTES, freq="min", name="minute_start"
     )
     frame = by_minute[["notional_volume", "amount"]].sum().reindex(index)
     frame["price_return"] = (frame["notional_volume"] / frame["amount"]).pct_change(
         fill_method=None
     )
     frame["trade_count"] = by_minute.size()
-    quotes = read_events(quote_file, ["ask_price", "bid_price"])
+    quotes = read_events(quote_file, ["ask_price", "bid_price"], start)
     quotes = quotes.loc[
         (quotes.bid_price > 0) & (quotes.ask_price >= quotes.bid_price)
     ].copy()
@@ -59,7 +59,11 @@ def build_minutes(trade_file, quote_file):
     by_minute = quotes.groupby("minute_start")
     frame["spread_bps"] = by_minute.spread_bps.median()
     frame["quote_count"] = by_minute.size().reindex(index, fill_value=0)
-    return inject_events(frame.drop(columns="amount"))
+    return frame.drop(columns="amount")
+
+
+def build_minutes(trade_file, quote_file):
+    return inject_events(recorded_minutes(trade_file, quote_file))
 
 
 def inject_events(frame):
@@ -115,6 +119,39 @@ def compare(frame, score_window):
     return result
 
 
+def load_kumo_scorer(weights, config):
+    # The upstream SDK deserializes the checkpoint with torch.load.
+    with weights.open("rb") as checkpoint:
+        checksum = hashlib.file_digest(checkpoint, "sha256").hexdigest()
+    if checksum != "e7c2c06ac290d5ad42c8528caaefea3e6e0cb3d77227d2eca79f81ee427811a5":
+        raise ValueError("The weights do not match the pinned NVIDIA Kumo checkpoint")
+    if not config.is_file():
+        raise ValueError("Missing Kumo configuration file")
+
+    import torch
+    from sdk import inference_ad
+
+    inference_ad.DEVICE = "cpu"
+    torch.set_num_threads(4)
+
+    def score_window(window):
+        inference_ad.set_seed(42)
+        output = inference_ad.inference_ad_tesseract2(
+            window,
+            model_path=str(weights),
+            config_path=str(config),
+            nsample=1,
+            dpm_steps=10,
+        )
+        scores = output["residual"]
+        score = float(scores[len(window) - 1])
+        if not np.isfinite(score):
+            raise ValueError("Kumo returned a nonfinite score")
+        return score
+
+    return score_window
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     inputs = parser.add_mutually_exclusive_group(required=True)
@@ -126,17 +163,7 @@ def main():
     args = parser.parse_args()
     if bool(args.trades) != bool(args.quotes):
         parser.error("--trades and --quotes must be supplied together")
-    # The upstream SDK deserializes the checkpoint with torch.load.
-    with args.weights.open("rb") as weights:
-        checksum = hashlib.file_digest(weights, "sha256").hexdigest()
-    if checksum != "e7c2c06ac290d5ad42c8528caaefea3e6e0cb3d77227d2eca79f81ee427811a5":
-        parser.error("The weights do not match the pinned NVIDIA Kumo checkpoint")
-    if not args.config.is_file():
-        parser.error("Missing Kumo configuration file")
-
-    import torch
-    from sdk import inference_ad
-
+    score_window = load_kumo_scorer(args.weights, args.config)
     if args.minutes:
         frame = pd.read_parquet(args.minutes).set_index("minute_start").sort_index()
         frame.index = pd.to_datetime(frame.index, utc=True)
@@ -146,24 +173,6 @@ def main():
         frame = inject_events(frame)
     else:
         frame = build_minutes(args.trades, args.quotes)
-    inference_ad.DEVICE = "cpu"
-    torch.set_num_threads(4)
-
-    def score_window(window):
-        inference_ad.set_seed(42)
-        output = inference_ad.inference_ad_tesseract2(
-            window,
-            model_path=str(args.weights),
-            config_path=str(args.config),
-            nsample=1,
-            dpm_steps=10,
-        )
-        scores = output["residual"]
-        score = float(scores[len(window) - 1])
-        if not np.isfinite(score):
-            raise ValueError("Kumo returned a nonfinite score")
-        return score
-
     start = time.perf_counter()
     result = compare(frame, score_window)
     print(f"Scoring took {time.perf_counter() - start:.1f} seconds")
