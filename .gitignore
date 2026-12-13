@@ -10,6 +10,7 @@ __pycache__/
 !/data/demo/
 /data/demo/*
 !/data/demo/kumo_comparison.parquet
+!/data/demo/kumo-holdout.json
 !/data/demo/gold.parquet
 !/data/demo/anomalies.parquet
 !/data/demo/README.md

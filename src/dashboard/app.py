@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pandas as pd
 import streamlit as st
-from marketguard.dashboard.comparison import show_comparison
+from marketguard.dashboard.comparison import show_comparison, show_holdout
 from marketguard.dashboard.data_loader import (
     filter_by_product,
     load_anomaly_data,
@@ -55,9 +55,13 @@ def main(public_demo: bool = False) -> None:
     st.title("MarketGuard")
     st.caption("Cryptocurrency Market Surveillance")
     if public_demo:
-        view = st.radio("View", ["Kumo replay", "Market dashboard"], horizontal=True)
+        view = st.radio("View", ["Kumo replay", "Threshold evaluation", "Market dashboard"], horizontal=True)
         if view == "Kumo replay":
             show_comparison(DEMO_DATA_PATH / "kumo_comparison.parquet")
+            return
+
+        if view == "Threshold evaluation":
+            show_holdout(DEMO_DATA_PATH / "kumo-holdout.json")
             return
 
     gold_df = None

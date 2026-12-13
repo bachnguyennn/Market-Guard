@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -147,3 +148,64 @@ def show_comparison(path: Path):
     st.line_chart(nearby.rename(label), y_label=label)
     with st.expander("Minute scores and inputs"):
         st.dataframe(data)
+
+
+def show_holdout(path: Path):
+    st.subheader("How did July’s thresholds perform in August and September?")
+    if not path.is_file():
+        st.info("The saved threshold evaluation is unavailable.")
+        return
+    report = json.loads(path.read_text())
+    st.write(
+        "Each detector set its alert threshold at the 90th percentile of 40 July scores. "
+        "Both then scored later BTC-USD recordings one minute at a time using return, "
+        "dollar volume, trade count and bid–ask spread."
+    )
+    st.caption(
+        "Each test interval contains a volume spike, a price drop and two spread changes. "
+        "The two days supply 80 test minutes in total. Other alerts fall on minutes whose cause is unknown."
+    )
+    names = {"kumo": "NVIDIA Kumo", "baseline": "Four-signal statistical baseline"}
+    rows = []
+    for day, result in report["test_days"].items():
+        for key, name in names.items():
+            values = result["detectors"][key]
+            rows.append(
+                {
+                    "Test date (UTC)": day,
+                    "Detector": name,
+                    "Scored minutes": result["eligible_minutes"],
+                    "Injected events caught": f"{values['events_caught']} / {values['eligible_events']}",
+                    "Other alerts": values["other_alerts"],
+                    "Other alerts/hour": round(values["other_alerts_per_hour"], 1),
+                    "Median CPU scoring (ms)": round(values["median_ms"], 2),
+                }
+            )
+    st.dataframe(pd.DataFrame(rows), hide_index=True, width="stretch")
+    st.caption(
+        "Other alerts/hour uses eligible scored time. CPU timings include model loading for each Kumo call."
+    )
+    day = st.selectbox("Inspect alerts for a recording", list(report["test_days"]))
+    hits = []
+    for key, name in names.items():
+        values = report["test_days"][day]["detectors"][key]
+        for stamp in values["alerts_utc"]:
+            hits.append(
+                {
+                    "Minute (UTC)": pd.Timestamp(stamp).strftime("%H:%M"),
+                    "Detector": name,
+                    "Injected event": stamp in values["caught_utc"],
+                }
+            )
+    if hits:
+        st.dataframe(
+            pd.DataFrame(hits).sort_values(["Minute (UTC)", "Detector"]),
+            hide_index=True,
+        )
+    else:
+        st.info("Neither detector crossed its July threshold in this interval.")
+    with st.expander("Calibration thresholds"):
+        st.write(
+            f"July 1, 2019 · Kumo reconstruction error: {report['thresholds']['kumo']:.4g} · "
+            f"Statistical baseline score: {report['thresholds']['baseline']:.4g}."
+        )

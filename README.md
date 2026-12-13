@@ -9,6 +9,13 @@ The replay includes four injected events. At the same alert budget, Kumo caught
 the price drop. The baseline caught the price drop and the volume spike.
 [Reproduce the comparison](docs/kumo-comparison.md)
 
+Choose **Threshold evaluation** to see how July’s alert thresholds performed
+on two later recordings. Across 80 held-out BTC-USD minutes, Kumo caught two
+of eight injected events and flagged three other minutes. A statistical
+baseline using the same four signals caught all eight and flagged 28 other
+minutes, all in September. The other minutes have no ground-truth labels.
+[Method and CPU timings](docs/kumo-comparison.md#evaluate-thresholds-on-later-recordings)
+
 Choose **Market dashboard** to explore the separate BTC-USD and ETH-USD analytics
 snapshot. Its timestamp shows when those trades took place.
 

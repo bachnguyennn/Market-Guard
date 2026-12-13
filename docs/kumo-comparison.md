@@ -111,6 +111,18 @@ scored hours. Those minutes have no ground truth. Median scoring time includes
 one call per minute on CPU, including the Kumo SDK's checkpoint load. It excludes
 file downloads and minute aggregation.
 
+| Test day | Detector | Events caught | Other alerts | Other alerts/hour | Median CPU time/minute |
+| --- | --- | ---: | ---: | ---: | ---: |
+| August 1 | Kumo | 0/4 | 0 | 0 | 2.84 s |
+| August 1 | Four-signal baseline | 4/4 | 0 | 0 | 0.53 ms |
+| September 1 | Kumo | 2/4 | 3 | 4.5 | 2.73 s |
+| September 1 | Four-signal baseline | 4/4 | 28 | 42 | 0.53 ms |
+
+Kumo’s September hits were the price drop and the second spread widening.
+The baseline caught all four injected changes across both intervals,
+but its alert volume changed sharply between days. These recordings contain
+eight labelled minutes in total.
+
 From the repository root, reproduce the report with:
 
 ```sh

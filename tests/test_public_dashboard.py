@@ -112,3 +112,15 @@ def test_replay_exposes_restart_evidence_and_trace_for_selected_alert():
         assert any(str(int(record.example_trade_id)) in item.value for item in trace.markdown)
         assert any(record.trade_received in item.value for item in trace.markdown)
         assert receipt["weights_sha256"] in trace.code[0].value
+
+
+def test_threshold_view_reports_both_held_out_days_and_detectors():
+    page = AppTest.from_file(str(PROJECT_ROOT / "streamlit_app.py")).run()
+    page.radio[0].set_value("Threshold evaluation").run()
+    assert not page.exception
+    rows = page.dataframe[0].value
+    assert set(rows["Test date (UTC)"]) == {"2019-08-01", "2019-09-01"}
+    assert set(rows["Detector"]) == {"NVIDIA Kumo", "Four-signal statistical baseline"}
+    assert len(rows) == 4
+    page.selectbox[0].select("2019-09-01").run()
+    assert not page.exception
