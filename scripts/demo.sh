@@ -22,4 +22,14 @@ else
         --publish 127.0.0.1:9092:9092 apache/kafka:4.3.1 >/dev/null
 fi
 
+if [[ "${1:-}" == "--verify-kumo" ]]; then
+    shift
+    if [[ $# == 0 ]]; then
+        bash scripts/prepare_kumo_inputs.sh
+    fi
+    exec "$DEMO_PYTHON" scripts/verify_kumo_replay.py \
+        --trades data/kumo-input/trades.csv.gz --quotes data/kumo-input/quotes.csv.gz \
+        --weights data/kumo-input/final_model.pth --config data/kumo-input/curriculum_medium.yaml \
+        --model-python data/kumo-env/bin/python "$@"
+fi
 exec "$DEMO_PYTHON" -m marketguard.local_demo "$@"

@@ -38,25 +38,53 @@ Neither detector selected either injected spread change. Kumo alone selected
 from one recording give us a reproducible comparison. They leave open how each
 detector performs across other market conditions or at a different alert budget.
 
-## Reproduce the saved scores
+## Reproduce the restart test
 
-From the repository root, use Python 3.12 and a separate environment for NVIDIA's
-SDK. The public app reads the saved Parquet and needs none of these packages.
+With Docker running, Java 17+, Python 3.12, and the project installed in
+`.venv`, run this command from the repository root.
 
 ```sh
-python3.12 -m venv data/kumo-env
-data/kumo-env/bin/python -m pip install 'torch==2.15.0' 'numpy==1.26.4' 'pandas==2.3.3' 'pyarrow==17.0.0' 'kumo-anomaly @ git+https://github.com/NVIDIA/Kumo-TS.git@ad459475d1302fc8365e7117e39837a8ecb6a7e3#subdirectory=Kumo-Anomaly'
-mkdir -p data/kumo-input
-for kind in trades quotes; do
-  curl -fL "https://datasets.tardis.dev/v1/coinbase/$kind/2019/07/01/BTC-USD.csv.gz" -o "data/kumo-input/$kind.csv.gz"
-done
-for file in final_model.pth curriculum_medium.yaml; do
-  curl -fL "https://huggingface.co/nvidia/Kumo-Anomaly/resolve/5724bc9d0459c1cc8b114a67288925298ed380c8/$file" -o "data/kumo-input/$file"
-done
+./scripts/demo.sh --verify-kumo
+```
+
+The first run installs the pinned Kumo SDK in `data/kumo-env` and downloads
+the public recordings and model into `data/kumo-input`. The launcher checks
+the downloaded files against their SHA-256 hashes. Subsequent runs reuse them.
+
+Both workers read the same Kafka topic from its earliest offsets. Trades go to
+partition 0 and quotes to partition 1, in packets of up to 200 records. Each
+record keeps its one-based data row number in the source CSV. Spark writes the
+events to Delta, groups them by receipt minute, deduplicates trades by trade ID,
+and computes the minute inputs. The four labelled changes are then applied to
+both runs at the same points.
+
+The control worker drains the topic in one run. The second worker raises an
+intentional failure after its Delta transaction succeeds and before Spark
+commits the checkpoint. A fresh process opens the same checkpoint and retries
+the batch. Delta uses the application ID and batch number to recognize the
+write. Recovery time runs from the injected failure until the restarted stream
+finishes. It includes worker startup. Kumo scoring is timed separately.
+
+Verification compares both Delta event tables in both directions, preserving
+duplicate counts. It checks the minute inputs against an independent calculation
+from the original CSVs, compares all scores within floating-point tolerance,
+and requires identical alert flags and timestamps.
+
+The command prints a unique directory under `data/streaming`. It contains the
+worker logs, Delta tables, checkpoints, minute features, `verification.json`,
+and the verified `kumo_comparison.parquet` dashboard artifact. The saved
+dashboard includes source row ranges for the selected minute, one example trade
+and quote, their Kafka offsets, the model checkpoint hash, and the scoring window.
+To display a run in the portfolio, copy its verified Parquet to
+`data/demo/kumo_comparison.parquet` and open the Streamlit app.
+
+## Score the recording directly
+
+After the first setup, the CSV-only reference run can be executed separately.
+
+```sh
 data/kumo-env/bin/python scripts/compare_kumo.py \
   --trades data/kumo-input/trades.csv.gz --quotes data/kumo-input/quotes.csv.gz \
   --weights data/kumo-input/final_model.pth --config data/kumo-input/curriculum_medium.yaml \
-  --output data/demo/kumo_comparison.parquet
+  --output data/kumo-input/reference_scores.parquet
 ```
-
-The portfolio dashboard opens on **Kumo replay**. The local pipeline dashboard shows the same scores under **BTC detector comparison**.
